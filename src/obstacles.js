@@ -1,19 +1,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { makeFir } from './fir.js';
 import { groundY, groundNormal, PISTE_HALF, CHUNK_LEN, NUM_CHUNKS } from './terrain.js';
 
 const MODEL_LIST = [
-  'tree-snow-a', 'tree-snow-b', 'tree-snow-c', 'tree-decorated-snow',
   'rocks-large', 'rocks-medium', 'rocks-small',
   'snowman', 'snow-pile', 'sled',
-  'candy-cane-red', 'candy-cane-green',
   'snowflake-a', 'snowflake-b', 'snowflake-c',
 ];
 
-export async function loadModels() {
+export async function loadModels(fir = makeFir()) {
   const loader = new GLTFLoader();
-  const models = {};
+  const models = { fir };
+  models.fir.castShadow = true;
   await Promise.all(
     MODEL_LIST.map(async (name) => {
       const gltf = await loader.loadAsync(`models/${name}.glb`);
@@ -27,61 +26,30 @@ export async function loadModels() {
       models[name] = scene;
     })
   );
+  models.markers = [makeMarker(0xff6a1f), makeMarker(0x1f7dff)];
+  models.leftGate = raceFlag(-1);
+  models.rightGate = raceFlag(1);
   return models;
 }
 
-const TREES = ['tree-snow-a', 'tree-snow-b', 'tree-snow-c'];
 const ROCKS = ['rocks-large', 'rocks-medium', 'rocks-small'];
 const FLAKES = ['snowflake-a', 'snowflake-b', 'snowflake-c'];
 
-// ---------- 程序化雪松（合并几何 + 顶点色，供实例化森林） ----------
-function colored(geo, hex) {
-  const c = new THREE.Color(hex);
-  const n = geo.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  geo.deleteAttribute('uv');
-  return geo;
-}
-
-function makeConiferGeometry() {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.035, 0.06, 0.32, 7);
-  trunk.translate(0, 0.16, 0);
-  parts.push(colored(trunk, 0x5a3b26));
-  // 三层树冠，每层上方盖一层雪
-  const tiers = [[0.42, 0.55, 0.22], [0.34, 0.5, 0.48], [0.24, 0.42, 0.72]];
-  for (const [r, h, y] of tiers) {
-    const cone = new THREE.ConeGeometry(r, h, 8);
-    cone.translate(0, y + h / 2, 0);
-    parts.push(colored(cone, 0x2f6b3f));
-    const snow = new THREE.ConeGeometry(r * 0.78, h * 0.55, 8);
-    snow.translate(0, y + h * 0.45 + (h * 0.55) / 2, 0);
-    parts.push(colored(snow, 0xf4f7fb));
-  }
-  const tip = new THREE.ConeGeometry(0.06, 0.12, 6);
-  tip.translate(0, 1.12, 0);
-  parts.push(colored(tip, 0xf4f7fb));
-  const geo = mergeGeometries(parts, false);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 // ---------- 密林：按地形块循环的实例化雪松 ----------
 export class Forest {
-  constructor(scene, perChunk = 170) {
+  constructor(scene, perChunk = 188) {
     this.scene = scene;
     this.perChunk = perChunk;
-    this.geo = makeConiferGeometry();
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+    const fir = this.tree = makeFir();
+    this.geo = fir.geometry;
+    this.mat = fir.material;
     this.blocks = [];
     this.tmp = new THREE.Object3D();
     this.col = new THREE.Color();
     for (let i = 0; i < NUM_CHUNKS; i++) {
       const m = new THREE.InstancedMesh(this.geo, this.mat, perChunk);
       m.castShadow = true;
-      m.frustumCulled = false;
+      m.receiveShadow = true;
       m.userData.z0 = 60 - i * CHUNK_LEN;
       this._fill(m, m.userData.z0);
       scene.add(m);
@@ -93,22 +61,30 @@ export class Forest {
     const zTop = z0, zBottom = z0 - CHUNK_LEN;
     for (let i = 0; i < this.perChunk; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      // 靠近雪道稀疏，远处渐密
-      const u = Math.pow(Math.random(), 0.7);
-      const x = side * (PISTE_HALF + 9 + u * 150);
+      // 靠近雪道密集，远处渐疏
+      const u = Math.pow(Math.random(), 1.65);
+      const x = side * (PISTE_HALF + 6 + u * 142);
       const z = zBottom + Math.random() * (zTop - zBottom);
-      const s = 3.4 + Math.random() * 4.2;
-      this.tmp.position.set(x, groundY(x, z) - 0.15, z);
+      const s = 5.5 + Math.random() * 10;
+      this.tmp.position.set(x, groundY(x, z) - 0.58, z);
       this.tmp.rotation.set(0, Math.random() * Math.PI * 2, 0);
       this.tmp.scale.set(s * (0.85 + Math.random() * 0.3), s, s * (0.85 + Math.random() * 0.3));
       this.tmp.updateMatrix();
       m.setMatrixAt(i, this.tmp.matrix);
-      this.col.setHSL(0.36 + Math.random() * 0.06, 0.3 + Math.random() * 0.2, 0.3 + Math.random() * 0.14);
+      this.col.setScalar(0.54 + Math.random()*0.53);
       m.setColorAt(i, this.col);
     }
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingSphere();
     m.userData.z0 = z0;
+  }
+
+  reset() {
+    this.blocks.forEach((b,i)=>{
+      const z0=60-i*CHUNK_LEN;
+      if (b.userData.z0 !== z0) this._fill(b,z0);
+    });
   }
 
   update(playerZ) {
@@ -119,6 +95,33 @@ export class Forest {
     }
     if (back) this._fill(back, minZ0 - CHUNK_LEN);
   }
+}
+
+function raceFlag(side) {
+  const group = makeMarker(0xfe5225);
+  const c=document.createElement('canvas');
+  c.width=128; c.height=512;
+  const ctx=c.getContext('2d');
+  ctx.fillStyle='#ff471c'; ctx.fillRect(0,0,128,512);
+  ctx.fillStyle='#101e32'; ctx.fillRect(0,380,128,132);
+  ctx.fillStyle='#fff';
+  for(let i=0;i<2;i++){
+    ctx.beginPath();
+    const y=402+i*45;
+    ctx.moveTo(12,y);ctx.lineTo(64,y+20);ctx.lineTo(116,y);
+    ctx.lineTo(116,y+26);ctx.lineTo(64,y+46);ctx.lineTo(12,y+26);
+    ctx.fill();
+  }
+  ctx.translate(94,352);ctx.rotate(-Math.PI/2);
+  ctx.font='italic 1000 86px Arial';ctx.fillText('RIDGE',0,0,326);
+  const map=new THREE.CanvasTexture(c);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const flag=new THREE.Mesh(new THREE.PlaneGeometry(0.53,2.1),
+    new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide}));
+  flag.position.set(side*0.265,1.18,0);
+  flag.castShadow=true;
+  group.add(flag);
+  return group;
 }
 
 // ---------- 雪道边界杆 ----------
@@ -138,9 +141,9 @@ export class ObstacleManager {
     this.scene = scene;
     this.models = models;
     this.items = [];      // {obj, x, z, r, kind}
-    this.nextGateZ = -160;
+    this.nextGateZ = -72;
     this.nextMarkerZ = 40;
-    this.markerProto = [makeMarker(0xff6a1f), makeMarker(0x1f7dff)];
+    this.markerProto = models.markers;
   }
 
   _place(name, x, z, scale, kind, r, yOff = 0, alignNormal = false, h = 99) {
@@ -168,7 +171,7 @@ export class ObstacleManager {
   }
 
   // 为新地形区间 [zBottom, zTop] 生成内容，difficulty 0..1
-  populate(zTop, zBottom, difficulty) {
+  populate(zTop, zBottom, difficulty, launchZone=false) {
     const len = zTop - zBottom;
     const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -181,15 +184,17 @@ export class ObstacleManager {
       this.nextMarkerZ -= 22;
     }
 
-    // 雪道边缘的 Kenney 雪树（较近，与密林衔接）
+    // 雪道边缘的 雪松（较近，与密林衔接）
     const sideTrees = Math.floor(len / 12);
     for (let i = 0; i < sideTrees; i++) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const x = side * rand(PISTE_HALF + 5, PISTE_HALF + 16);
       const z = rand(zBottom, zTop);
       const s = rand(2.4, 4.2);
-      this._place(TREES[(Math.random() * 3) | 0], x, z, s, 'crash', 0.5 * s * 0.5);
+      this._place('fir', x, z, s*2.35, 'crash', 0.25*s, -0.22);
     }
+
+    if (launchZone) return;
 
     // 雪道内障碍：树 / 岩石 / 雪人，密度随难度增加
     const inPiste = Math.floor(len / 30 * (1.2 + difficulty * 2.6));
@@ -199,7 +204,7 @@ export class ObstacleManager {
       const roll = Math.random();
       if (roll < 0.45) {
         const s = rand(2.0, 3.2);
-        this._place(TREES[(Math.random() * 3) | 0], x, z, s, 'crash', 0.5 * s * 0.5);
+        this._place('fir', x, z, s*2.35, 'crash', 0.25*s, -0.22);
       } else if (roll < 0.75) {
         const which = (Math.random() * 3) | 0;
         const s = rand(1.6, 2.6);
@@ -214,22 +219,22 @@ export class ObstacleManager {
 
     if (Math.random() < 0.3) {
       const side = Math.random() < 0.5 ? -1 : 1;
-      this._place('tree-decorated-snow', side * rand(PISTE_HALF + 6, 40), rand(zBottom, zTop), 3.2, 'crash', 0.9);
+      this._place('fir', side * rand(PISTE_HALF + 6, 40), rand(zBottom, zTop), 11, 'crash', 0.9);
     }
     if (Math.random() < 0.15) {
       this._place('sled', rand(-PISTE_HALF, PISTE_HALF), rand(zBottom, zTop), 1.5, 'crash', 0.6, 0, true, 1.0);
     }
 
-    // 旗门（红绿糖果杖成对，穿过得分）
+    // 旗门（竞速旗成对，穿过得分）
     while (this.nextGateZ > zBottom) {
       if (this.nextGateZ <= zTop) {
         const cx = rand(-14, 14);
         const half = 5.5;
         const z = this.nextGateZ;
-        const l = this._place('candy-cane-red', cx - half, z, 5.5, 'gatepole', 0.35);
-        const rr = this._place('candy-cane-green', cx + half, z, 5.5, 'gatepole', 0.35);
-        l.obj.rotation.y = Math.PI / 2;
-        rr.obj.rotation.y = -Math.PI / 2;
+        for(const [side,name] of [[-1,'leftGate'],[1,'rightGate']]){
+          const flag = this._place(name,cx+side*half,z,1.65,'gatepole',0.35);
+          flag.obj.rotation.y = -side*0.18;
+        }
         this.items.push({ obj: null, x: cx, z, r: half, kind: 'gate', passed: false });
       }
       this.nextGateZ -= 140 + Math.random() * 80;

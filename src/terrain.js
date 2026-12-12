@@ -14,7 +14,9 @@ function smoothstep(a, b, x) {
 
 // 地形高度（解析函数，物理与网格共用同一来源）
 export function groundY(x, z) {
+  // A level launch shelf above the trail doubles as the equipment preview.
   let y = z * SLOPE;
+  if (z > 0) y = SLOPE * (z < 12 ? z - z*z/24 : 6);
   const ax = Math.abs(x);
   // 大起伏：雪道中心平缓，两侧更明显
   let b =
@@ -27,13 +29,14 @@ export function groundY(x, z) {
   b += Math.sin(x * 0.37 + z * 0.11) * Math.sin(z * 0.31 - x * 0.07) * 0.32 * off;
   y += b;
   // 轻微的沟槽让玩家自然回到雪道中央
-  y += x * x * 0.0035;
+  y += x * x * 0.0025;
+  y += smoothstep(19,80,ax) * (4.7*Math.sin(x*0.063+z*0.051)+2.4*Math.cos(x*0.125-z*0.09));
   // 雪道边缘压雪机推出的雪坎
   const berm = ax - (PISTE_HALF + 3);
   y += Math.exp(-berm * berm / 6) * 0.35;
   // 两侧雪坡抬升，形成山谷感
   const e = smoothstep(36, 160, ax);
-  y += e * e * 48;
+  y += e * e * 24;
   return y;
 }
 
@@ -77,18 +80,19 @@ export function makeSnowMaterial(sunDir) {
       // 法线细节：雪道内压雪纹（顺坡细条纹）+ 野雪粉雪凹凸
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float camDist = length(cameraPosition - vWp);
-        float detailFade = smoothstep(120.0, 20.0, camDist);
+        float detailFade = 1.0 - smoothstep(20.0, 120.0, camDist);
         float ax = abs(vWp.x);
         float piste = 1.0 - smoothstep(uPisteHalf + 1.0, uPisteHalf + 5.0, ax);
-        // 压雪纹：周期 0.28m，随距离淡出
-        float cordFade = smoothstep(55.0, 12.0, camDist);
-        vec2 gCord = vec2(cos(vWp.x * 22.4) * 0.022, 0.0) * cordFade * piste;
+        // 压雪纹：周期 0.067m，随距离淡出
+        float cordFade = 1.0 - smoothstep(12.0, 55.0, camDist);
+        float nudge = vnoise(vWp.xz * 0.4) * 1.6;
+        vec2 gCord = vec2(cos(vWp.x * 94.0 + nudge) * 0.033, 0.0) * cordFade * piste;
         // 粉雪：两层噪声的梯度
         float e = 0.35;
         float n0 = fbm(vWp.xz * 0.9);
         float nx = fbm((vWp.xz + vec2(e,0.0)) * 0.9);
         float nz = fbm((vWp.xz + vec2(0.0,e)) * 0.9);
-        vec2 gPow = vec2(nx - n0, nz - n0) / e * (0.55 * (1.0 - piste) + 0.10 * piste) * detailFade;
+        vec2 gPow = vec2(nx - n0, nz - n0) / e * (0.55 * (1.0 - piste) + 0.18 * piste) * detailFade;
         // 中尺度雪浪（野雪）
         float m0 = vnoise(vWp.xz * 0.18);
         float mx = vnoise((vWp.xz + vec2(1.0,0.0)) * 0.18);
@@ -103,7 +107,7 @@ export function makeSnowMaterial(sunDir) {
           float ax0 = abs(vWp.x);
           float piste0 = 1.0 - smoothstep(uPisteHalf + 1.0, uPisteHalf + 5.0, ax0);
           float big = vnoise(vWp.xz * 0.07) * 0.6 + vnoise(vWp.xz * 0.23 + 5.0) * 0.4;
-          float shade = 1.0 - (0.5 - big) * (0.05 + 0.06 * (1.0 - piste0));
+          float shade = 1.0 - (0.5 - big) * (0.13 + 0.06 * (1.0 - piste0));
           diffuseColor.rgb *= vec3(shade, shade, mix(1.0, shade, 0.6));
         }
       `)
@@ -114,7 +118,7 @@ export function makeSnowMaterial(sunDir) {
         vec3 h = normalize(uSun + vDir);
         float facing = pow(max(dot(nW, h), 0.0), 6.0);
         float cell = hash21(floor(vWp.xz * 70.0) + floor(vDir.xz * 9.0));
-        float sparkle = smoothstep(0.993, 1.0, cell) * smoothstep(60.0, 15.0, camDist) * facing;
+        float sparkle = smoothstep(0.993, 1.0, cell) * (1.0 - smoothstep(15.0, 60.0, camDist)) * facing;
         // 阴面偏蓝（天光反射），向阳偏暖白；雪道压雪略灰
         float upness = clamp(nW.y, 0.0, 1.0);
         float sunlit = clamp(dot(nW, uSun), 0.0, 1.0);
@@ -144,7 +148,7 @@ export class Terrain {
 
   _buildChunk(z0) {
     // 区间 [z0 - CHUNK_LEN, z0]
-    const geo = new THREE.PlaneGeometry(CHUNK_W, CHUNK_LEN, 150, 56);
+    const geo = new THREE.PlaneGeometry(CHUNK_W, CHUNK_LEN, 220, 90);
     geo.rotateX(-Math.PI / 2);
     this._displace(geo, z0);
     const mesh = new THREE.Mesh(geo, this.material);
@@ -157,14 +161,26 @@ export class Terrain {
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       // 雪道内加密采样：把 x 向中间压缩
-      let x = pos.getX(i);
-      const z = pos.getZ(i) + z0 - CHUNK_LEN / 2;
+      // Reconstruct from the grid index, never accumulate the previous offset.
+      const { widthSegments: nx, heightSegments: nz } = geo.parameters;
+      const u = (i % (nx+1))/nx*2-1;
+      const x = CHUNK_W * 0.5 * (u*0.41 + u*u*u*0.59);
+      const z = z0 - CHUNK_LEN + Math.floor(i/(nx+1))*CHUNK_LEN/nz;
+      pos.setX(i, x);
       pos.setY(i, groundY(x, z));
       pos.setZ(i, z);
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
+  }
+
+  reset() {
+    this.chunks.forEach((c,i) => {
+      const z0 = 60 - i*CHUNK_LEN;
+      if (c.userData.z0 !== z0) this._displace(c.geometry, z0);
+      c.userData.z0 = z0;
+    });
   }
 
   // 若有地形块被回收到最前方，返回新铺区间 {zTop, zBottom} 供障碍物生成

@@ -3,120 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>雪山飞驰 · 滑雪模拟器</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #0a1526; }
-    body { font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; user-select: none; }
-    #app { position: fixed; inset: 0; }
-    canvas { display: block; }
-
-    .overlay {
-      position: fixed; inset: 0; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; z-index: 10;
-      background: radial-gradient(ellipse at 50% 30%, rgba(30,60,110,.55), rgba(6,14,30,.82));
-      backdrop-filter: blur(3px);
-      transition: opacity .4s ease;
-    }
-    .overlay.hidden { opacity: 0; pointer-events: none; }
-    #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 4;
-      background: radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 55%, rgba(10,25,50,.28) 100%); }
-
-    .title {
-      font-size: 64px; font-weight: 800; color: #fff; letter-spacing: 10px;
-      text-shadow: 0 4px 24px rgba(80,160,255,.6), 0 2px 0 rgba(0,60,120,.8);
-      margin-bottom: 6px;
-    }
-    .subtitle { color: #bcd8ff; font-size: 17px; letter-spacing: 6px; margin-bottom: 44px; }
-
-    .cards { display: flex; gap: 28px; margin-bottom: 40px; }
-    .card {
-      width: 220px; padding: 26px 20px 22px; border-radius: 18px; cursor: pointer;
-      background: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.05));
-      border: 2px solid rgba(160,200,255,.35);
-      text-align: center; color: #fff; transition: all .18s ease;
-    }
-    .card:hover {
-      transform: translateY(-6px) scale(1.03);
-      border-color: #8fd0ff; background: linear-gradient(160deg, rgba(120,180,255,.25), rgba(255,255,255,.08));
-      box-shadow: 0 12px 40px rgba(60,140,255,.35);
-    }
-    .card .icon { font-size: 64px; line-height: 1; margin-bottom: 14px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.4)); }
-    .card h3 { font-size: 24px; margin-bottom: 8px; letter-spacing: 3px; }
-    .card p { font-size: 13px; color: #a9c8ee; line-height: 1.7; }
-
-    .controls-hint {
-      color: #9db8dc; font-size: 14px; line-height: 2.1; text-align: center;
-    }
-    .controls-hint b {
-      display: inline-block; min-width: 26px; padding: 1px 8px; margin: 0 3px;
-      background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3);
-      border-radius: 6px; color: #fff; font-size: 12px;
-    }
-
-    /* HUD */
-    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
-    #hud.on { display: block; }
-    .hud-top {
-      position: absolute; top: 18px; left: 0; right: 0;
-      display: flex; justify-content: center; gap: 34px;
-    }
-    .stat { text-align: center; color: #fff; text-shadow: 0 2px 8px rgba(0,30,80,.8); }
-    .stat .v { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .stat .l { font-size: 12px; color: #cfe4ff; letter-spacing: 3px; margin-top: 2px; }
-    #speedRing {
-      position: absolute; right: 26px; bottom: 26px; width: 120px; height: 120px;
-      color: #fff; text-align: center;
-    }
-    #speedRing svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-    #speedRing .num { position: absolute; inset: 0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-shadow: 0 2px 8px rgba(0,30,80,.8);}
-    #speedRing .num .v { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
-    #speedRing .num .u { font-size: 11px; color: #cfe4ff; }
-
-    #toast {
-      position: absolute; top: 34%; left: 0; right: 0; text-align: center;
-      font-size: 30px; font-weight: 800; color: #ffe066;
-      text-shadow: 0 2px 12px rgba(120,60,0,.6); opacity: 0;
-      transition: opacity .2s, transform .2s;
-    }
-    #toast.pop { opacity: 1; transform: translateY(-12px); }
-
-    #combo {
-      position: absolute; top: 20px; right: 30px; color: #ffe066; font-weight: 800;
-      font-size: 20px; text-shadow: 0 2px 8px rgba(0,0,0,.5);
-    }
-
-    /* Game-over */
-    #gameover .panel {
-      background: linear-gradient(165deg, rgba(20,40,80,.92), rgba(8,16,34,.95));
-      border: 1px solid rgba(140,190,255,.3); border-radius: 20px;
-      padding: 42px 60px; text-align: center; color: #fff;
-      box-shadow: 0 20px 80px rgba(0,0,0,.5);
-    }
-    #gameover h2 { font-size: 40px; letter-spacing: 8px; margin-bottom: 24px; }
-    #gameover .rows { display: flex; gap: 40px; justify-content: center; margin-bottom: 30px; }
-    #gameover .rows .v { font-size: 32px; font-weight: 800; color: #8fd0ff; }
-    #gameover .rows .l { font-size: 13px; color: #9db8dc; margin-top: 4px; letter-spacing: 2px; }
-    #newBest { color: #ffe066; font-size: 15px; margin-bottom: 18px; display: none; }
-    .btn {
-      pointer-events: auto; cursor: pointer; display: inline-block;
-      padding: 12px 38px; border-radius: 12px; border: none; font-size: 17px;
-      font-weight: 700; letter-spacing: 3px; color: #06294f;
-      background: linear-gradient(180deg, #b8e2ff, #6fb8f8);
-      box-shadow: 0 6px 24px rgba(90,170,255,.4); transition: transform .15s;
-      margin: 0 8px;
-    }
-    .btn:hover { transform: scale(1.05); }
-    .btn.ghost { background: transparent; color: #bcd8ff; border: 1px solid rgba(160,200,255,.4); box-shadow: none; }
-
-    #loading { color: #bcd8ff; font-size: 15px; letter-spacing: 4px; margin-top: 10px; }
-    .credit { position: fixed; bottom: 10px; right: 14px; color: rgba(190,215,255,.4); font-size: 11px; z-index: 11; }
-    #muteBtn {
-      position: fixed; left: 18px; bottom: 16px; z-index: 6; cursor: pointer;
-      color: rgba(255,255,255,.75); font-size: 20px; background: rgba(10,25,50,.4);
-      border: 1px solid rgba(160,200,255,.25); border-radius: 10px; padding: 6px 10px;
-    }
-  </style>
+  <title>雪山飞驰 2.0 · 滑雪与山地骑行</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <link rel="icon" href="data:,">
 </head>
 <body>
   <div id="app"></div>
@@ -132,36 +21,61 @@
     <div id="toast"></div>
     <div id="speedRing">
       <svg viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r="52" fill="rgba(8,20,44,.45)" stroke="rgba(255,255,255,.18)" stroke-width="7"/>
-        <circle id="speedArc" cx="60" cy="60" r="52" fill="none" stroke="#6fd0ff" stroke-width="7"
+        <circle cx="60" cy="60" r="52" fill="rgba(8,20,44,.72)" stroke="rgba(255,255,255,.18)" stroke-width="5"/>
+        <circle id="speedArc" cx="60" cy="60" r="52" fill="none" stroke="#6fd0ff" stroke-width="5"
                 stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7"/>
       </svg>
       <div class="num"><div class="v" id="hudSpeed">0</div><div class="u">km/h</div></div>
     </div>
   </div>
 
+  <div id="bikeHud" hidden>
+    <div class="location"><strong id="bikePlace">镜湖山谷</strong><span id="bikeKm">0.00 km</span></div>
+    <button id="bikeExit">返回菜单　Esc</button>
+    <canvas id="bikeMap" width="384" height="384" aria-label="湖谷骑行路线图"></canvas>
+    <div class="odometer"><strong id="bikeSpeed">0</strong> km/h</div>
+    <div id="bikeNotice" role="status"></div>
+    <div class="ride-keys">W 踩踏　A D 转向　S 刹车　Shift 冲刺　空格 跳跃<br>C 巡游　V 视角　拖动环顾　H 隐藏界面</div>
+  </div>
+
   <!-- 开始界面 -->
   <div id="menu" class="overlay">
-    <div class="title">雪山飞驰</div>
-    <div class="subtitle">SNOW RUSH · 无尽滑雪</div>
-    <div class="cards">
-      <div class="card" id="pickSki">
-        <div class="icon">⛷️</div>
-        <h3>双板滑雪</h3>
-        <p>速度更快 · 直线稳定<br>转向平稳，适合追求极速</p>
+    <div id="turntable" title="拖动旋转，双击复位"><span>↔　拖动旋转</span></div>
+    <div class="intro">
+      <div class="brand">
+        <svg viewBox="0 0 66 34" aria-hidden="true"><path d="M0 32 26 2h10L10 32zm16 0L42 2h10l13 30H52l-7-17-14 17z"/></svg>
+        SNOW RUSH
       </div>
-      <div class="card" id="pickBoard">
-        <div class="icon">🏂</div>
-        <h3>单板滑雪</h3>
-        <p>转向灵活 · 刻滑走刃<br>操控敏捷，适合穿林绕桩</p>
+      <h1 class="title">雪山<em>飞驰</em></h1>
+      <div id="subtitle" class="subtitle">自由滑降　/　无尽雪道</div>
+      <div class="cards">
+        <button class="card selected" id="pickSki">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 43 21 7q4-8 9-3l1 4-15 35zM21 43 36 7q4-8 9-3l1 4-15 35z"/></svg>
+          <span><strong>双板滑雪</strong><small>高速巡航 · 稳定刻滑</small></span><i>↗</i>
+        </button>
+        <button class="card" id="pickBoard">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 34 26 6Q33-3 41 4q6 5-1 14L23 43q-6 7-14 1-5-4-1-10"/></svg>
+          <span><strong>单板滑雪</strong><small>灵活换刃 · 空中抓板</small></span><i>↗</i>
+        </button>
+        <button class="card" id="pickBike">
+          <svg viewBox="0 0 52 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><g fill="none">
+            <circle cx="11" cy="31" r="9"/><circle cx="41" cy="31" r="9"/>
+            <path d="M11 31l9-15h14L24 31H11m13 0-7-21h-5m1 0h8m20 21L32 7h7"/>
+          </g></svg>
+          <span><strong>山地骑行</strong><small>环湖小径 · 自由探索</small></span><i>↗</i>
+        </button>
       </div>
+      <div id="bikeHint">四条环线　/　沿途可自由停车观景</div>
+      <div id="loading">模型加载中…</div>
     </div>
-    <div class="controls-hint">
-      <b>←</b><b>→</b> 或 <b>A</b><b>D</b> 转向&nbsp;&nbsp;&nbsp;<b>↓</b>/<b>S</b> 刹车&nbsp;&nbsp;&nbsp;<b>空格</b> 跳跃&nbsp;&nbsp;&nbsp;<b>Shift</b> 压低加速<br>
-      穿过 <span style="color:#ff8a8a">旗门</span> +100 分 · 收集 <span style="color:#aee6ff">雪花</span> +10 分 · 空中滞空有额外奖励 · 撞上树木岩石则结束<br>
-      <span style="color:#7f9dc4;font-size:12px">双板：刻滑内倾 / 换弯点杖 / 犁式刹车 / 收杖 tuck &nbsp;·&nbsp; 单板：前刃后刃换刃 / 横板刹车 / 空中 Indy 抓板</span>
+    <div class="controls-hint cycle-hint">
+      <span><b>W</b>踩踏</span><span><b>A　D</b>转向</span><span><b>S</b>刹车</span>
+      <span><b>C</b>巡游</span><span><b>V</b>视角</span>
     </div>
-    <div id="loading">模型加载中…</div>
+    <div class="controls-hint snow-hint">
+      <span><b>A　D</b>转向</span><span><b>S</b>刹车</span><span><b>空格</b>跳跃</span>
+      <span><b>Shift</b>压低加速</span><span><b>R</b>重来</span>
+    </div>
   </div>
 
   <!-- 结算界面 -->
@@ -179,8 +93,7 @@
     </div>
   </div>
 
-  <div id="muteBtn" title="静音 (M)">🔊</div>
-  <div class="credit">3D 素材：Kenney.nl Holiday Kit (CC0)</div>
+  <button id="muteBtn" title="静音 (M)">音效 开</button>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

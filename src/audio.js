@@ -12,7 +12,7 @@ export class GameAudio {
     } catch { return false; }
     const ctx = this.ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.9;
+    this.master.gain.value = this.muted ? 0 : 0.9;
     this.master.connect(ctx.destination);
 
     // 白噪声源（共享）
@@ -28,6 +28,22 @@ export class GameAudio {
     // 刻滑声：带通噪声，转弯时增强
     this.carve = this._noiseLoop(1400, 'bandpass');
     this.carveGain = this.carve.gain;
+    this.snow = this._noiseLoop(2200,'bandpass');
+    this.snow.filter.Q.value = 0.45;
+    // A short, damped pulse repeated at the freehub engagement rate.
+    const ticks=ctx.createBuffer(1,Math.round(ctx.sampleRate*.05),ctx.sampleRate);
+    const samples=ticks.getChannelData(0);
+    for(let i=0;i<samples.length;i++){
+      const t=i/ctx.sampleRate;
+      samples[i]=Math.exp(-t*890)*(Math.sin(t*8220)+.42*Math.sin(t*13300));
+    }
+    this.freehub=ctx.createBufferSource();
+    this.freehub.buffer=ticks;
+    this.freehub.loop=true;
+    this.freewheel=ctx.createGain();
+    this.freewheel.gain.value=0;
+    this.freehub.connect(this.freewheel).connect(this.master);
+    this.freehub.start();
     return true;
   }
 
@@ -57,12 +73,66 @@ export class GameAudio {
   }
 
   // speed01: 0..1, carve01: 0..1
-  updateLoops(speed01, carve01) {
+  updateLoops(speed01, carve01, grounded = true) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    this.freewheel.gain.setTargetAtTime(0,t,.038);
+    const contact = grounded ? Math.sqrt(speed01) : 0;
+    this.snow.gain.gain.setTargetAtTime(contact*(0.032+Math.sin(t*21)*0.004),t,0.04);
+    this.snow.filter.frequency.setTargetAtTime(1150+speed01*1900,t,0.08);
+    this.carve.filter.frequency.setTargetAtTime(650+carve01*1150,t,0.065);
     this.windGain.gain.setTargetAtTime(speed01 * speed01 * 0.5, t, 0.1);
     this.wind.filter.frequency.setTargetAtTime(300 + speed01 * 700, t, 0.1);
     this.carveGain.gain.setTargetAtTime(carve01 * speed01 * 0.35, t, 0.05);
+  }
+
+  bicycle(g,road,waterDistance,dt) {
+    if(!this.ctx)return;
+    const t=this.ctx.currentTime;
+    const speed=g.speed/21;
+    const rolling=g.grounded?speed:0;
+    this.freehub.playbackRate.setTargetAtTime(.42+speed*2.7,t,.07);
+    this.freewheel.gain.setTargetAtTime(.068*(1-g.pedaling)*Math.min(1,rolling*4),t,.08);
+    this.wind.filter.frequency.setTargetAtTime(330+speed*740,t,.24);
+    this.windGain.gain.setTargetAtTime(.068+.22*speed+.028*Math.sin(t*.74),t,.3);
+    this.snow.filter.frequency.setTargetAtTime(460+road*860,t,.08);
+    this.snow.gain.gain.setTargetAtTime(rolling*(.08+.041*Math.sin(t*37)),t,.09);
+    this.carve.filter.frequency.setTargetAtTime(1200,t,.17);
+    this.carveGain.gain.setTargetAtTime(.046*Math.max(0,1-waterDistance/18)*(.77+.23*Math.sin(t*2.7)),t,.26);
+    if(this.muted)return;
+    // Sparse finch phrases. The quieter laps at the shore use the same
+    // master gain as the rolling and wind sounds.
+    this.birdDelay=(this.birdDelay??1.4)-dt;
+    if(this.birdDelay<=0) {
+      this.birdDelay=5+Math.random()*9;
+      const pitch=1550+Math.random()*900;
+      for(let i=0;i<3;i++){
+        const start=t+i*.156;
+        const voice=this.ctx.createOscillator(), envelope=this.ctx.createGain();
+        voice.frequency.setValueAtTime(pitch*(1+.08*i),start);
+        voice.frequency.exponentialRampToValueAtTime(pitch*1.52,start+.052);
+        voice.frequency.exponentialRampToValueAtTime(pitch*.92,start+.119);
+        envelope.gain.setValueAtTime(0,start);
+        envelope.gain.linearRampToValueAtTime(.012,start+.043);
+        envelope.gain.exponentialRampToValueAtTime(.0001,start+.126);
+        voice.connect(envelope).connect(this.master);
+        voice.start(start);voice.stop(start+.13);
+      }
+    }
+  }
+
+  touchdown(strength) {
+    if (!this.ctx || this.muted) return;
+    const ctx=this.ctx, t=ctx.currentTime;
+    const src=ctx.createBufferSource(), gain=ctx.createGain(), filter=ctx.createBiquadFilter();
+    src.buffer=this.noiseBuf;
+    filter.type='lowpass';
+    filter.frequency.setValueAtTime(1550,t);
+    filter.frequency.exponentialRampToValueAtTime(130,t+0.19);
+    gain.gain.setValueAtTime(0.56*strength,t);
+    gain.gain.exponentialRampToValueAtTime(0.001,t+0.26);
+    src.connect(filter).connect(gain).connect(this.master);
+    src.start(t); src.stop(t+0.28);
   }
 
   ding() {

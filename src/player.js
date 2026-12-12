@@ -1,3 +1,4 @@
+import { outfit, makeBoot, deckFinish } from './outfit.js';
 import * as THREE from 'three';
 
 // ============================================================
@@ -16,14 +17,14 @@ const HIP_STAND = 0.93;     // 放松站立髋高
 
 const SCHEMES = {
   ski: {
-    jacket: 0xd7382b, panel: 0x1d2432, pants: 0x1b2130, helmet: 0xf3f5f8,
-    lens: 0x2f8bf5, gloves: 0x1a1d24, boots: 0x161a21, accent: 0xff7d1f,
-    top: 0xffc632, topStripe: 0xffffff, base: 0x101216, pole: 0xc2cad6, bib: 7,
+    jacket: 0xff481c, panel: 0x202c40, pants: 0x303f58, helmet: 0xf3f5f8,
+    lens: 0xff5221, gloves: 0x1a1d24, boots: 0x161a21, accent: 0xffba24,
+    top: 0xff621d, base: 0x101216, pole: 0x273446,
   },
   board: {
-    jacket: 0x1fa3b1, panel: 0xf4a62a, pants: 0x3a3f4b, helmet: 0x1a1d24,
-    lens: 0xff8a2a, gloves: 0x2a2e3a, boots: 0x262a33, accent: 0xf4a62a,
-    top: 0x6a3fd0, topStripe: 0xf2f2f2, base: 0x101216, pole: 0xc2cad6, bib: 0,
+    jacket: 0x18cdbf, panel: 0x212643, pants: 0x49365f, helmet: 0x1a1d24,
+    lens: 0x1cdcff, gloves: 0x2a2e3a, boots: 0x262a33, accent: 0xf4a62a,
+    top: 0x652ee2, base: 0x101216, pole: 0x273446,
   },
 };
 
@@ -35,20 +36,10 @@ function mesh(geo, material) {
   m.castShadow = true;
   return m;
 }
-function capsule(r, len, material, seg = 10) {
-  return mesh(new THREE.CapsuleGeometry(r, Math.max(0.01, len), 4, seg), material);
-}
-// 从关节向下（-Y）伸出的肢体
-function limb(r, L, material) {
-  const m = capsule(r, L - 2 * r, material);
-  m.position.y = -L / 2;
-  return m;
-}
-
 // ---------- 雪板扫掠几何（带侧切、翘头、拱形） ----------
 function sweep(samples, thick, mats) {
   const n = samples.length;
-  const pos = [];
+  const pos = [], uv = [];
   const idx = [];
   const strips = [
     (s) => [[-s.hw, s.y + thick, s.z], [s.hw, s.y + thick, s.z]],
@@ -63,6 +54,8 @@ function sweep(samples, thick, mats) {
     for (let i = 0; i < n; i++) {
       const [a, b] = strips[st](samples[i]);
       pos.push(...a, ...b);
+      const v = 1-i/(n-1);
+      uv.push(0,v,1,v);
     }
     for (let i = 0; i < n - 1; i++) {
       const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
@@ -70,8 +63,15 @@ function sweep(samples, thick, mats) {
     }
     base += n * 2;
   }
+  // Close the vertical end caps at the tip and tail.
+  for (const k of [0,2*(n-1)]) {
+    const a=k, b=k+1, c=2*n+k, d=c+1;
+    if (k===0) idx.push(a,b,c,a,c,d);
+    else idx.push(a,c,b,a,d,c);
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   geo.setIndex(idx);
   geo.addGroup(0, starts[1], 0);
   geo.addGroup(starts[1], idx.length - starts[1], 1);
@@ -121,56 +121,18 @@ function boardSamples(L = 1.54) {
   return out;
 }
 
-// ---------- 雪靴 ----------
-function makeBoot(C, soft) {
-  const g = new THREE.Group();
-  const shell = std(C.boots, soft ? 0.85 : 0.45);
-  // 鞋壳：横躺的胶囊，前脚掌略高
-  const body = capsule(0.052, 0.19, shell, 12);
-  body.rotation.x = Math.PI / 2;
-  body.scale.set(1, 1.15, 1);
-  body.position.set(0, 0.062, -0.01);
-  g.add(body);
-  // 靴筒（前倾）
-  const cuff = mesh(new THREE.CylinderGeometry(0.058, 0.062, 0.17, 12), shell);
-  cuff.position.set(0, 0.17, 0.02);
-  cuff.rotation.x = -0.22;
-  g.add(cuff);
-  // 靴扣 / 鞋带
-  const acc = std(C.accent, 0.4, 0.3);
-  for (let i = 0; i < (soft ? 2 : 3); i++) {
-    const b = mesh(new THREE.BoxGeometry(0.075, 0.018, 0.02), acc);
-    b.position.set(0, 0.11 + i * 0.05, -0.052 + i * 0.012);
-    b.rotation.x = -0.22;
-    g.add(b);
-  }
-  // 脚踝锚点（IK 目标 = 靴口）
-  const anchor = new THREE.Object3D();
-  anchor.position.set(0, 0.09, 0);
-  cuff.add(anchor);
-  g.userData.anchor = anchor;
-  return g;
-}
-
 // ---------- 单支双板（含固定器、雪靴） ----------
 function makeSki(C) {
   const g = new THREE.Group();
   const th = 0.014;
   const s = skiSamples();
-  const topMat = std(C.top, 0.35, 0.05);
-  const baseMat = std(C.base, 0.5, 0.2);
-  const ski = sweep(s, th, [topMat, baseMat]);
-  g.add(ski);
-  // 板面装饰条
-  const stripe = sweep(s.map((p) => ({ z: p.z, y: p.y + th + 0.0015, hw: p.hw * 0.28 })), 0.001,
-    [std(C.topStripe, 0.35), std(C.topStripe, 0.35)]);
-  g.add(stripe);
+  g.add(sweep(s,th,[deckFinish(C,false),std(C.base,0.5,0.2)]));
   // 固定器
   const dark = std(0x1c1f26, 0.5, 0.2);
   const plate = mesh(new THREE.BoxGeometry(0.07, 0.012, 0.36), dark);
   plate.position.set(0, th + 0.006, 0.02);
-  const toe = mesh(new THREE.BoxGeometry(0.085, 0.045, 0.07), dark);
-  toe.position.set(0, th + 0.03, -0.14);
+  const toe = mesh(new THREE.BoxGeometry(0.096, 0.037, 0.059), dark);
+  toe.position.set(0, th + 0.025, -0.169);
   const heel = mesh(new THREE.BoxGeometry(0.085, 0.07, 0.075), std(C.accent, 0.45, 0.2));
   heel.position.set(0, th + 0.045, 0.165);
   g.add(plate, toe, heel);
@@ -186,11 +148,7 @@ function makeSnowboard(C) {
   const g = new THREE.Group();
   const th = 0.014;
   const s = boardSamples();
-  const board = sweep(s, th, [std(C.top, 0.3, 0.05), std(C.base, 0.5, 0.2)]);
-  g.add(board);
-  const stripe = sweep(s.map((p) => ({ z: p.z * 0.92, y: p.y + th + 0.0015, hw: p.hw * 0.3 })), 0.001,
-    [std(C.topStripe, 0.35), std(C.topStripe, 0.35)]);
-  g.add(stripe);
+  g.add(sweep(s,th,[deckFinish(C,true),std(C.base,0.5,0.2)]));
   const anchors = [];
   const dark = std(0x1c1f26, 0.55, 0.15);
   const acc = std(C.accent, 0.5, 0.1);
@@ -237,39 +195,18 @@ function makePole(C) {
   return g;
 }
 
-function makeBibTexture(num) {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 96;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f7f7f7';
-  ctx.fillRect(0, 0, 128, 96);
-  ctx.fillStyle = '#d7382b';
-  ctx.fillRect(0, 0, 128, 18);
-  ctx.strokeStyle = '#1d2432';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 122, 90);
-  ctx.fillStyle = '#1d2432';
-  ctx.font = 'bold 74px Arial';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(num), 64, 56);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 // 两骨 IK：thigh 的父坐标系中，把小腿末端放到 target，膝盖朝 hint 方向弯
 const _d = new THREE.Vector3(), _axis = new THREE.Vector3(), _td = new THREE.Vector3();
 const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3();
 const _m = new THREE.Matrix4();
-function solveLeg(thigh, shin, target, hint) {
+export function solveChain(thigh, shin, target, hint, lengthA, lengthB) {
   _d.copy(target).sub(thigh.position);
   let dist = _d.length();
-  const maxD = (L1 + L2) * 0.995, minD = Math.abs(L1 - L2) + 0.02;
+  const maxD = (lengthA + lengthB) * 0.995, minD = Math.abs(lengthA - lengthB) + 0.02;
   dist = THREE.MathUtils.clamp(dist, minD, maxD);
   _d.normalize();
-  const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
-  const cosB = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - dist * dist) / (2 * L1 * L2), -1, 1);
+  const cosA = THREE.MathUtils.clamp((lengthA * lengthA + dist * dist - lengthB * lengthB) / (2 * lengthA * dist), -1, 1);
+  const cosB = THREE.MathUtils.clamp((lengthA * lengthA + lengthB * lengthB - dist * dist) / (2 * lengthA * lengthB), -1, 1);
   const A = Math.acos(cosA), B = Math.acos(cosB);
   _axis.crossVectors(_d, hint);
   if (_axis.lengthSq() < 1e-6) _axis.set(1, 0, 0); else _axis.normalize();
@@ -287,6 +224,28 @@ const _nLocal = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _hint = new THREE.Vector3();
 const _t = new THREE.Vector3();
+const _arm = new THREE.Quaternion();
+
+export function buildBody(rider,C) {
+    const bone = (parent, x, y, z = 0) => {
+      const group = new THREE.Group();
+      group.position.set(x,y,z);
+      parent.add(group);
+      return group;
+    };
+    rider.spine = bone(rider.pelvis, 0, 0.02);
+    rider.chest = bone(rider.spine, 0, 0);
+    rider.head = bone(rider.chest, 0, 0.6, -0.035);
+    for (const side of ['L','R']) {
+      const s = side === 'L' ? -1 : 1;
+      const thigh = rider['thigh'+side] = bone(rider.pelvis, s*0.107, -0.06);
+      rider['shin'+side] = bone(thigh, 0, -L1);
+      const upper = rider['upper'+side] = bone(rider.chest, s*0.212, 0.428);
+      const fore = rider['fore'+side] = bone(upper, 0, -0.28);
+      rider['hand'+side] = bone(fore, 0, -0.26);
+    }
+    rider.flex = outfit(rider,C,L1,L2);
+}
 
 export class Player {
   constructor(scene, mode) {
@@ -312,9 +271,40 @@ export class Player {
 
     this._buildGear(C);
     this._buildBody(C);
+    // Diffuse contact underneath the edge, including in the shadow of a tree.
+    this.contact = new THREE.Group();
+    this.pivot.add(this.contact);
+    const shadow = new THREE.ShaderMaterial({
+      transparent:true, depthWrite:false,
+      vertexShader:`
+        varying vec2 q;
+        void main(){
+          q=uv*2.-1.;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec2 q;
+        void main(){
+          float alpha = exp(-q.x*q.x*6.) * (1.-smoothstep(.42,1.,abs(q.y)));
+          gl_FragColor=vec4(.05,.13,.24,.46*alpha);
+        }`
+    });
+    this.contacts = (this.isSki ? [-1,1] : [0]).map(()=>{
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(this.isSki?0.34:0.61,1.94).rotateX(-Math.PI/2),shadow);
+      this.contact.add(plane);
+      return plane;
+    });
 
+    this.reset();
+  }
+
+  reset() {
+    this.pivot.rotation.set(0,0,0);
+    this.pivot.position.set(0,0,0);
+    this.root.rotation.set(0,0,0);
+    this.tilt.quaternion.identity();
     // 姿态当前值（全部数值化便于插值）
-    this.cur = this._pose('idle');
+    this.cur = this._pose();
     this.plantL = 0; this.plantR = 0;
     this.plantTimerL = 0; this.plantTimerR = 0;
     this.prevSteer = 0;
@@ -340,123 +330,7 @@ export class Player {
 
   // ---------------- 身体 ----------------
   _buildBody(C) {
-    const jacket = std(C.jacket, 0.82);
-    const panel = std(C.panel, 0.82);
-    const pants = std(C.pants, 0.85);
-    const skin = std(0xf0c39c, 0.7);
-    const glove = std(C.gloves, 0.75);
-
-    // 骨盆
-    const pelvisGeo = new THREE.LatheGeometry(
-      [new THREE.Vector2(0.11, -0.14), new THREE.Vector2(0.165, -0.07), new THREE.Vector2(0.17, 0.0),
-       new THREE.Vector2(0.15, 0.04), new THREE.Vector2(0.0, 0.05)], 18);
-    pelvisGeo.scale(1, 1, 0.72);
-    this.pelvis.add(mesh(pelvisGeo, pants));
-
-    // 腿
-    const hipW = 0.105;
-    this.thighL = new THREE.Group(); this.thighR = new THREE.Group();
-    this.shinL = new THREE.Group(); this.shinR = new THREE.Group();
-    for (const [thigh, shin, sx] of [[this.thighL, this.shinL, -1], [this.thighR, this.shinR, 1]]) {
-      thigh.position.set(sx * hipW, -0.06, 0);
-      thigh.add(limb(0.085, L1, pants));
-      const knee = mesh(new THREE.SphereGeometry(0.075, 12, 10), pants);
-      knee.position.y = -L1;
-      thigh.add(knee);
-      shin.position.y = -L1;
-      shin.add(limb(0.068, L2, pants));
-      thigh.add(shin);
-      this.pelvis.add(thigh);
-    }
-
-    // 脊柱 → 胸
-    this.spine = new THREE.Group();
-    this.spine.position.y = 0.02;
-    this.pelvis.add(this.spine);
-    this.chest = new THREE.Group();
-    this.spine.add(this.chest);
-    const chestGeo = new THREE.LatheGeometry(
-      [new THREE.Vector2(0.15, 0.0), new THREE.Vector2(0.185, 0.08), new THREE.Vector2(0.19, 0.2),
-       new THREE.Vector2(0.2, 0.34), new THREE.Vector2(0.205, 0.43), new THREE.Vector2(0.18, 0.5),
-       new THREE.Vector2(0.09, 0.545), new THREE.Vector2(0.0, 0.55)], 22);
-    chestGeo.scale(1, 1, 0.7);
-    this.chest.add(mesh(chestGeo, jacket));
-    // 拉链 / 前襟 / 口袋 / 肩部拼色
-    const zip = mesh(new THREE.BoxGeometry(0.022, 0.4, 0.01), std(0xe9edf2, 0.5, 0.3));
-    zip.position.set(0, 0.24, -0.142);
-    this.chest.add(zip);
-    for (const sx of [-1, 1]) {
-      const pocket = mesh(new THREE.BoxGeometry(0.09, 0.07, 0.012), panel);
-      pocket.position.set(sx * 0.085, 0.1, -0.135);
-      this.chest.add(pocket);
-      const yoke = mesh(new THREE.BoxGeometry(0.1, 0.05, 0.16), panel);
-      yoke.position.set(sx * 0.155, 0.47, 0);
-      yoke.rotation.z = sx * 0.35;
-      this.chest.add(yoke);
-    }
-    const collar = mesh(new THREE.TorusGeometry(0.085, 0.03, 8, 16), jacket);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.55;
-    this.chest.add(collar);
-    if (C.bib) {
-      const bib = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.15),
-        new THREE.MeshStandardMaterial({ map: makeBibTexture(C.bib), roughness: 0.9 }));
-      bib.position.set(0, 0.3, -0.154);
-      bib.rotation.y = Math.PI;
-      this.chest.add(bib);
-    }
-
-    // 头
-    this.head = new THREE.Group();
-    this.head.position.y = 0.6;
-    this.chest.add(this.head);
-    const neck = mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 10), skin);
-    neck.position.y = -0.05;
-    const face = mesh(new THREE.SphereGeometry(0.115, 18, 14), skin);
-    face.position.y = 0.05;
-    const gaiter = mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.1, 12), panel);
-    gaiter.position.y = -0.01;
-    const helmet = mesh(new THREE.SphereGeometry(0.14, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), std(C.helmet, 0.3, 0.1));
-    helmet.position.y = 0.05;
-    helmet.scale.set(1, 1, 1.08);
-    const strap = mesh(new THREE.TorusGeometry(0.143, 0.011, 6, 20), std(0x1c1f26, 0.7));
-    strap.rotation.x = Math.PI / 2;
-    strap.position.y = 0.08;
-    const goggle = capsule(0.045, 0.14, std(C.lens, 0.12, 0.9), 12);
-    goggle.rotation.z = Math.PI / 2;
-    goggle.position.set(0, 0.075, -0.105);
-    const frame = capsule(0.05, 0.145, std(0x1c1f26, 0.6), 10);
-    frame.rotation.z = Math.PI / 2;
-    frame.position.set(0, 0.075, -0.09);
-    const visor = mesh(new THREE.BoxGeometry(0.2, 0.012, 0.08), std(C.helmet, 0.3, 0.1));
-    visor.position.set(0, 0.13, -0.12);
-    visor.rotation.x = 0.2;
-    this.head.add(neck, face, gaiter, helmet, strap, frame, goggle, visor);
-
-    // 手臂
-    this.upperL = new THREE.Group(); this.upperR = new THREE.Group();
-    this.foreL = new THREE.Group(); this.foreR = new THREE.Group();
-    this.handL = new THREE.Group(); this.handR = new THREE.Group();
-    const UA = 0.28, FA = 0.26;
-    for (const [upper, fore, hand, sx] of [[this.upperL, this.foreL, this.handL, -1], [this.upperR, this.foreR, this.handR, 1]]) {
-      upper.position.set(sx * 0.215, 0.46, 0);
-      const shoulder = mesh(new THREE.SphereGeometry(0.075, 12, 10), sx < 0 ? panel : jacket);
-      upper.add(shoulder, limb(0.062, UA, jacket));
-      fore.position.y = -UA;
-      const elbow = mesh(new THREE.SphereGeometry(0.058, 10, 8), jacket);
-      fore.add(elbow, limb(0.052, FA, jacket));
-      const cuff = mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.06, 10), panel);
-      cuff.position.y = -FA + 0.02;
-      fore.add(cuff);
-      hand.position.y = -FA;
-      const mitt = mesh(new THREE.SphereGeometry(0.05, 10, 8), glove);
-      mitt.scale.set(1, 0.85, 1.35);
-      mitt.position.y = -0.03;
-      hand.add(mitt);
-      upper.add(fore);
-      fore.add(hand);
-      this.chest.add(upper);
-    }
+    buildBody(this,C);
     if (this.isSki) {
       this.poleL = makePole(C); this.poleR = makePole(C);
       this.poleL.position.y = -0.02; this.poleR.position.y = -0.02;
@@ -465,7 +339,7 @@ export class Player {
   }
 
   // ---------------- 姿态目标 ----------------
-  _pose(kind, s = 0, speed01 = 0) {
+  _pose() {
     // 默认：放松滑行
     const p = {
       hipY: HIP_STAND, hipX: 0, hipZ: 0,
@@ -496,7 +370,7 @@ export class Player {
     const a = Math.abs(steer);
     const sgn = Math.sign(steer);
     // 内倾角：速度越快倾角越大
-    const incl = steer * (0.22 + 0.45 * speed01);
+    const incl = steer * (0.32 + 0.49 * speed01);
     const carve = 0.35 + 0.65 * speed01;   // 高速走刃，低速搓雪
 
     if (isSki) {
@@ -505,25 +379,27 @@ export class Player {
       p.pivotYaw = steer * 0.22 * (1 - carve * 0.6);       // 板子比速度方向多转一点（搓雪）
       p.spineZ = -incl * 0.55;                              // 上身反向 → 肩膀保持水平（角度平衡）
       p.spineY = -steer * 0.3;                              // 上身面向落线（反拧）
-      p.hipX = -steer * 0.05;
+      p.hipX = -steer * 0.045;
+      p.hipZ = 0.105 + speed01 * 0.046 + a * 0.044;
       p.skiLroll = incl * 1.15; p.skiRroll = incl * 1.15;   // 立刃
       p.skiLz = -0.12 * Math.max(0, steer); p.skiRz = -0.12 * Math.max(0, -steer); // 内侧板领先
-      p.spineX = 0.32 + a * 0.12;
+      p.spineX = 0.39 + 0.23 * speed01 + a * 0.09;
+      p.headX = -p.spineX*0.72; p.headY = steer*0.42;
       p.kneeX = -steer * 0.5;
       // 手：前伸，内侧手略高
-      p.uLx = 0.6 + Math.max(0, steer) * 0.25; p.uRx = 0.6 + Math.max(0, -steer) * 0.25;
-      p.uLz = -0.35 - Math.max(0, -steer) * 0.15; p.uRz = 0.35 + Math.max(0, steer) * 0.15;
-      p.fLx = 0.6; p.fRx = 0.6;
+      p.uLx = p.spineX - 0.21 - steer*0.22; p.uRx = p.spineX - 0.21 + steer*0.22;
+      p.uLz = -0.44 - a*0.32; p.uRz = 0.44 + a*0.32;
+      p.fLx = 1.08; p.fRx = 1.08;
       p.poleX = -0.5;
 
       if (brake) {
         // 犁式刹车：板尾张开、板头靠拢、内刃立起，身体直立、手前伸
-        const w = 0.32;
+        const w = 0.225;
         p.skiLyaw = -w; p.skiRyaw = w;
         p.skiLx = -0.24; p.skiRx = 0.24;
         p.skiLroll = -0.22 + incl * 0.5; p.skiRroll = 0.22 + incl * 0.5;
         p.hipY = HIP_STAND - 0.16;
-        p.hipZ = 0.04;
+        p.hipZ = 0.19;
         p.spineX = 0.28; p.lean = incl * 0.5; p.pivotYaw = steer * 0.12;
         p.uLx = 0.85; p.uRx = 0.85; p.uLz = -0.4; p.uRz = 0.4; p.fLx = 0.3; p.fRx = 0.3;
         p.poleX = -0.9;
@@ -531,35 +407,37 @@ export class Player {
       }
       if (tuck && !brake) {
         // tuck：深蹲、上身水平、雪杖夹在腋下向后
-        p.hipY = HIP_STAND - 0.42;
-        p.hipZ = -0.02;
-        p.spineX = 1.25; p.headX = -0.95;
+        p.hipY = HIP_STAND - 0.22;
+        p.hipZ = 0.205;
+        p.spineX = 0.89; p.headX = -0.79;
         p.spineZ = -incl * 0.3;
-        p.uLx = 0.2; p.uRx = 0.2; p.uLz = -0.18; p.uRz = 0.18; p.fLx = 0.55; p.fRx = 0.55;
+        p.uLx = 1.38; p.uRx = 1.38; p.uLz = -0.29; p.uRz = 0.29; p.fLx = 1.43; p.fRx = 1.43;
         p.poleX = -1.45;
         p.skiLx = -0.13; p.skiRx = 0.13;
         p.pivotYaw = steer * 0.08;
       }
       if (air) {
         // 空中：收腿抬板、板头微翘、双臂展开找平衡
-        p.stanceY = 0.22;
+        p.stanceY = 0.12;
         p.skiPitch = 0.18;
-        p.hipY = HIP_STAND - 0.2;
+        p.hipY = 0.775; p.hipZ = 0.157;
         p.lean = incl * 0.3; p.pivotYaw = 0;
         p.spineX = 0.35; p.spineZ = 0; p.spineY = 0;
-        p.uLx = 0.25; p.uRx = 0.25; p.uLz = -1.25; p.uRz = 1.25; p.fLx = 0.35; p.fRx = 0.35;
-        p.poleX = -0.6;
+        p.uLx = 0.25; p.uRx = 0.25; p.uLz = -1.11 - steer*0.28; p.uRz = 0.89 - steer*0.32; p.fLx = 0.35; p.fRx = 0.35;
+        p.poleX = -1.11;
+        p.skiLx=-0.205; p.skiRx=0.205;
+        p.skiLyaw=0.085; p.skiRyaw=-0.085;
         p.skiLroll = 0; p.skiRroll = 0; p.skiLz = 0; p.skiRz = 0;
       }
     } else {
       // ---------- 单板 ----------
       // steer>0 左转 = 后刃（脚跟侧）；steer<0 右转 = 前刃（脚尖侧）
       const heel = Math.max(0, steer), toe = Math.max(0, -steer);
-      p.lean = incl;
+      p.lean = incl*0.78;
       p.boardRoll = incl * 1.2;
       p.pivotYaw = steer * 0.32 * (1 - carve * 0.5);
-      p.hipY = HIP_STAND - 0.12 - a * 0.12 - heel * 0.08;
-      p.hipZ = heel * 0.1 - toe * 0.07;       // 后刃坐髋在脚跟上，前刃髋压向脚尖
+      p.hipY = HIP_STAND - 0.035 - a * 0.115 - heel * 0.052;
+      p.hipZ = 0.115 + heel * 0.065 - toe * 0.10;       // 后刃坐髋在脚跟上，前刃髋压向脚尖
       p.hipX = 0.0;
       p.spineX = 0.2 + toe * 0.35 + heel * 0.05;   // 前刃上身前压，后刃上身直立平衡
       p.spineZ = -incl * 0.4;
@@ -573,28 +451,29 @@ export class Player {
 
       if (brake) {
         // 横板后刃刹车
-        p.pivotYaw = -1.0;
+        p.pivotYaw = 1.18;
         p.lean = 0.24;
         p.boardRoll = 0.32;
-        p.hipY = HIP_STAND - 0.34; p.hipZ = 0.12;
+        p.hipY = 0.74; p.hipZ = 0.175;
         p.spineX = 0.5; p.spineY = 0.1; p.spineZ = -0.12; p.headY = 0.2;
         p.uLx = 0.4; p.uLz = -0.9; p.uRx = 0.4; p.uRz = 0.9;
       }
       if (tuck && !brake) {
-        p.hipY = HIP_STAND - 0.42;
+        p.hipY = HIP_STAND - 0.22;
         p.spineX = 0.75; p.headX = -0.5;
         p.uLx = 0.55; p.uLz = -0.4; p.uRx = 0.55; p.uRz = 0.35; p.fLx = 0.9; p.fRx = 0.9;
       }
       if (air) {
         // Indy 抓板：收膝抬板，后手（右手）向下抓板前刃，前手举起
-        p.stanceY = 0.3;
-        p.boardPitch = 0.12;
-        p.hipY = HIP_STAND - 0.3;
-        p.lean = 0.1; p.pivotYaw = 0;
-        p.spineX = 0.75; p.spineZ = 0.15; p.spineY = 0.3;
-        p.uLx = 0.1; p.uLz = -1.5; p.fLx = 0.3;
-        p.uRx = 0.85; p.uRz = 0.15; p.fRx = 0.25;
-        p.boardRoll = 0.1;
+        p.stanceY = 0.225;
+        p.kneeX = 0.52;
+        p.boardPitch = 0.26;
+        p.hipY = 0.725; p.hipZ = 0.248;
+        p.lean = -0.025; p.pivotYaw = -0.52;
+        p.spineX = 1.06; p.spineZ = -0.48; p.spineY = 0.12; p.headX = -0.72;
+        p.uLx = -0.58; p.uLz = -1.11; p.fLx = 0.3;
+        p.uRx = 0.52; p.uRz = -0.48; p.fRx = 0.42;
+        p.boardRoll = 0.37;
       }
     }
     return p;
@@ -606,9 +485,9 @@ export class Player {
     this.pivot.rotation.y = p.pivotYaw;
     this.stance.position.y = p.stanceY;
 
-    this.pelvis.position.set(p.hipX, p.hipY - this.absorb * 0.16, p.hipZ);
-    this.spine.rotation.set(p.spineX + this.absorb * 0.25, p.spineY, p.spineZ);
-    this.head.rotation.set(p.headX - this.absorb * 0.2, p.headY, 0);
+    this.pelvis.position.set(p.hipX, p.hipY - this.absorb * 0.2, p.hipZ);
+    this.spine.rotation.set(-p.spineX - this.absorb * 0.25, p.spineY, p.spineZ, 'YZX');
+    this.head.rotation.set(-p.headX + this.absorb * 0.2, p.headY, -p.lean * 0.22, 'YXZ');
 
     // 手臂（点杖时内侧手前推、杖尖下落）
     this.upperL.rotation.set(p.uLx + plantL * 0.9, p.uLy, p.uLz + plantL * 0.15);
@@ -617,31 +496,60 @@ export class Player {
     this.foreR.rotation.set(p.fRx - plantR * 0.3, 0, 0);
 
     if (this.isSki) {
-      const chainL = p.spineX + this.upperL.rotation.x + this.foreL.rotation.x;
-      const chainR = p.spineX + this.upperR.rotation.x + this.foreR.rotation.x;
-      // 雪杖在世界系里保持后倾 poleX；点杖时立直
-      this.poleL.rotation.x = (p.poleX * (1 - plantL) + 0.15 * plantL) - chainL;
-      this.poleR.rotation.x = (p.poleX * (1 - plantR) + 0.15 * plantR) - chainR;
-      this.poleL.rotation.z = 0.08; this.poleR.rotation.z = -0.08;
-
-      this.skiL.position.set(p.skiLx, 0, p.skiLz);
-      this.skiR.position.set(p.skiRx, 0, p.skiRz);
+      // Aim from the actual grip in the slope frame, including shoulder yaw.
+      this.pivot.updateWorldMatrix(true,false);
+      for (const [pole, side, plant] of [[this.poleL,-1,plantL],[this.poleR,1,plantR]]) {
+        pole.getWorldPosition(_t);
+        this.pivot.worldToLocal(_t);
+        const down = Math.min(0.99, Math.max(0.04, _t.y/1.12));
+        const pitch = Math.min(p.poleX*(1-plant), -Math.acos(down));
+        _hint.set(side * (0.18 + Math.abs(p.lean)*0.45), -Math.cos(pitch), -Math.sin(pitch)).normalize();
+        _hint.applyQuaternion(this.pivot.getWorldQuaternion(_q));
+        _hint.applyQuaternion(pole.parent.getWorldQuaternion(_q).invert());
+        pole.quaternion.setFromUnitVectors(_d.set(0,-1,0), _hint);
+      }
+      this.skiL.position.set(p.skiLx, 0.054*Math.abs(Math.sin(p.skiLroll)), p.skiLz);
+      this.skiR.position.set(p.skiRx, 0.054*Math.abs(Math.sin(p.skiRroll)), p.skiRz);
       this.skiL.rotation.set(p.skiPitch, p.skiLyaw, p.skiLroll);
       this.skiR.rotation.set(p.skiPitch, p.skiRyaw, p.skiRroll);
     } else {
+      this.board.position.y = 0.125*Math.abs(Math.sin(p.boardRoll));
       this.board.rotation.set(p.boardPitch, 0, p.boardRoll);
     }
 
+    if (this.isSki) {
+      this.contacts[0].position.set(p.skiLx,0.012,p.skiLz);
+      this.contacts[1].position.set(p.skiRx,0.012,p.skiRz);
+      this.contacts[0].rotation.y=p.skiLyaw;
+      this.contacts[1].rotation.y=p.skiRyaw;
+    } else {
+      this.contacts[0].position.set(-0.115*Math.sin(p.boardRoll),0.012,0);
+    }
+
     // ---- 腿部 IK ----
-    this.root.updateMatrixWorld(true);
+    this.pelvis.updateWorldMatrix(true,false);
     for (const [thigh, shin, anchor, sx] of [[this.thighL, this.shinL, this.anchors[0], -1], [this.thighR, this.shinR, this.anchors[1], 1]]) {
       anchor.getWorldPosition(_t);
       this.pelvis.worldToLocal(_t);
       // 双板：膝盖随转向内压 / 刹车时内扣；单板：膝盖朝身体前方并略向外
       if (this.isSki) _hint.set(p.kneeX - sx * p.kneeIn, 0, -1).normalize();
-      else _hint.set(sx * 0.25, 0, -1).normalize();
-      solveLeg(thigh, shin, _t, _hint);
+      else _hint.set(sx * (0.32+p.kneeX), 0, -1).normalize();
+      solveChain(thigh, shin, _t, _hint,L1,L2);
     }
+    if (!this.isSki && p.stanceY > 0.02) {
+      // Indy: the trailing mitten follows a point between the bindings.
+      // Ease into the constraint as the board comes up to meet the hand.
+      const weight = THREE.MathUtils.smoothstep(p.stanceY,0.02,0.196);
+      this.board.localToWorld(_t.set(0.144,0.053,-0.006));
+      this.chest.worldToLocal(_t);
+      _hint.set(-0.2,0,-1);
+      _arm.copy(this.upperR.quaternion);
+      const oldBend = this.foreR.rotation.x;
+      solveChain(this.upperR,this.foreR,_t,_hint,0.28,0.26);
+      this.upperR.quaternion.slerp(_arm,1-weight);
+      this.foreR.rotation.x = THREE.MathUtils.lerp(oldBend,this.foreR.rotation.x,weight);
+    }
+    this.flex();
   }
 
   // 触发点杖（side: -1 左 / 1 右）
@@ -651,7 +559,7 @@ export class Player {
 
   // 落地缓冲
   land(strength = 1) {
-    this.absorbV += 6 * strength;
+    this.absorbV += 10 * strength;
   }
 
   /**
@@ -662,10 +570,10 @@ export class Player {
     this.time += dt;
 
     // 换弯点杖：转向从 0/反向切换到新方向，且有一定速度
-    if (this.isSki && s.speed01 > 0.12 && !s.air) {
-      if (s.steer !== 0 && Math.sign(s.steer) !== Math.sign(this.prevSteer)) this.plant(s.steer > 0 ? -1 : 1);
+    if (this.isSki && s.speed01 > 0.12 && !s.air && !s.tuck) {
+      if (Math.abs(s.steer)>0.16 && Math.sign(s.steer) !== Math.sign(this.prevSteer)) this.plant(s.steer > 0 ? -1 : 1);
     }
-    this.prevSteer = s.steer;
+    this.prevSteer = Math.abs(s.steer)>0.16 ? s.steer : 0;
     for (const side of ['L', 'R']) {
       const key = 'plantTimer' + side;
       if (this[key] > 0) {
@@ -684,20 +592,42 @@ export class Player {
 
     // 目标姿态 + 平滑
     const tgt = this._target(s.steer, s.brake, s.tuck, s.air, s.speed01);
-    const rate = s.air ? 6 : 9;
+    if (!s.air && !s.brake && s.slip !== undefined) tgt.pivotYaw = s.slip;
+    if (s.air) {
+      // Extend legs before touchdown.
+      const reach = THREE.MathUtils.smoothstep(s.landing ?? 0, 0, 1);
+      const tweak = s.steer * (1-reach);
+      tgt.pivotYaw = tgt.pivotYaw*(1-reach) + tweak * (this.isSki ? 0.91 : 0.85);
+      tgt.spineY -= tweak * (this.isSki ? 0.52 : 0.16);
+      tgt.headY -= tweak * 0.36;
+      tgt.lean += tweak*(this.isSki ? 0.17 : 0.055);
+      tgt.stanceY *= 1-reach;
+      tgt.skiPitch *= 1-reach;
+      tgt.boardPitch *= 1-reach;
+      tgt.hipY += reach * 0.14;
+      tgt.boardRoll *= 1-reach;
+      if (!this.isSki) {
+        tgt.spineZ *= 1-reach;
+        tgt.spineX -= reach*0.68;
+        tgt.headX += reach*0.52;
+      }
+    }
+    const rate = s.air ? 14 : 16;
     const kk = 1 - Math.exp(-rate * dt);
     for (const key in tgt) this.cur[key] += (tgt[key] - this.cur[key]) * kk;
 
     // 呼吸 / 微颤（速度感）
     const p = this.cur;
-    const jitter = s.air ? 0 : s.speed01 * 0.006;
-    p.hipY += (Math.random() - 0.5) * jitter;
+    if (!s.air) {
+      p.stanceY = p.skiPitch = p.boardPitch = 0;
+      p.hipY += Math.sin(this.time * 17) * s.speed01 * 0.009 * kk;
+    }
 
     // 贴合坡面
-    if (s.normal) {
+    if (s.normal && (!s.air || s.landing>0.1)) {
       _nLocal.copy(s.normal).applyAxisAngle(_up, -s.heading);
       _q.setFromUnitVectors(_up, _nLocal);
-      this.tilt.quaternion.slerp(_q, 1 - Math.pow(0.0005, dt));
+      this.tilt.quaternion.slerp(_q, s.air ? 1 - Math.exp(-14*dt) : 1);
     } else {
       _q.identity();
       // 空中：轻微前倾/后仰随滞空时间
@@ -706,27 +636,20 @@ export class Player {
     }
 
     this.lean.position.y = 0;
+    this.contact.visible = !s.air;
     this._applyPose(p);
   }
 
   // 摔倒：整体翻滚 + 四肢甩动
   tumble(t) {
-    this.lean.rotation.x = -t * 7;
-    this.lean.rotation.z = t * 4;
-    this.lean.position.y = Math.max(0, Math.sin(Math.min(t * 6, Math.PI)) * 0.8);
-    const f = Math.sin(t * 18);
-    this.upperL.rotation.set(1.6 + f * 0.6, 0, -1.4);
-    this.upperR.rotation.set(1.2 - f * 0.6, 0, 1.4);
-    this.foreL.rotation.x = 0.6; this.foreR.rotation.x = 0.6;
-    this.spine.rotation.set(0.5 + f * 0.2, 0, 0);
-    this.stance.rotation.set(t * 5, t * 3, 0);
-    this.stance.position.y = Math.max(0, Math.sin(Math.min(t * 6, Math.PI)) * 0.4);
-    this.root.updateMatrixWorld(true);
-    _hint.set(0, 0, -1);
-    for (const [thigh, shin, anchor] of [[this.thighL, this.shinL, this.anchors[0]], [this.thighR, this.shinR, this.anchors[1]]]) {
-      anchor.getWorldPosition(_t);
-      this.pelvis.worldToLocal(_t);
-      solveLeg(thigh, shin, _t, _hint);
-    }
+    // Keep feet and equipment attached as the whole rig rolls onto its side.
+    const roll = THREE.MathUtils.smootherstep(t,0,0.86);
+    this.contact.visible=false;
+    this.pivot.rotation.z = roll*1.52;
+    this.pivot.rotation.y = Math.sin(t*3.4)*0.94;
+    this.pivot.position.y = Math.sin(t*Math.PI)*0.62 + roll*0.31;
+    this.upperL.rotation.z = -0.48 - 0.64*Math.sin(t*Math.PI);
+    this.upperR.rotation.z = 0.53 + 0.78*Math.sin(t*Math.PI);
+    this.flex();
   }
 }

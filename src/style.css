@@ -1,0 +1,120 @@
+* { box-sizing:border-box; margin:0; padding:0 }
+:root { color-scheme:dark; --hot:#ff5428; --navy:#0a1a2e; --lime:#dbff4d }
+body,html { overflow:hidden; width:100%; height:100%; background:#a6c3df; color:white; font-family:Arial,"Microsoft YaHei",sans-serif; user-select:none }
+button { font:inherit; border:0; background:none; color:inherit; cursor:pointer }
+button:focus-visible { outline:3px solid var(--lime); outline-offset:5px }
+#app, .overlay, #hud, #vignette { position:fixed; inset:0 }
+canvas { display:block }
+#vignette { pointer-events:none; background:radial-gradient(ellipse at 50% 50%,transparent 52%,#0d213840 100%) }
+.overlay { z-index:3; transition:opacity .22s; display:flex; align-items:center }
+.overlay.hidden { opacity:0; pointer-events:none; visibility:hidden }
+#menu { background:linear-gradient(95deg,#071426f5 0%,#091e38cf 24%,#0b213c73 42%,transparent 68%) }
+.intro { margin-left:7vw; width:min(440px,40vw); transform:skewY(-2deg) }
+.brand { display:flex; gap:12px; align-items:center; font:bold italic clamp(12px,1.15vw,19px) Arial; letter-spacing:.2em }
+.brand svg { width:3.3em; fill:var(--lime) }
+.title { font-size:clamp(54px,min(8.7vw,12vh),135px); line-height:1.16; font-weight:1000; letter-spacing:-.055em; transform:skew(-11deg); margin:2.6vh 0 1.8vh -.02em; white-space:nowrap; text-shadow:0 6px 24px #1235 }
+.title em { font-style:normal; color:var(--lime) }
+.subtitle { font-size:clamp(12px,1.03vw,17px); color:#d5e4f6; font-weight:bold; letter-spacing:.32em; margin-bottom:5vh }
+.cards { display:grid; gap:1.3vh; width:92% }
+.card { display:flex; align-items:center; text-align:left; height:clamp(62px,10.6vh,104px); transform:skewX(-8deg); background:#0b1c34c9; border:1px solid #d5eeff61; padding:0 6%; gap:6%; transition:transform .18s,background .18s }
+.card>* { transform:skewX(8deg) }
+.card.selected { color:var(--navy); background:var(--lime); border-color:transparent; transform:skewX(-8deg) translateX(2.5%) }
+.card svg { width:clamp(30px,3vw,54px); fill:currentColor }
+.card strong { font-size:clamp(18px,1.76vw,30px); letter-spacing:.05em }
+.card small { display:block; font-size:clamp(11px,.92vw,16px); opacity:.77; margin-top:.3em; font-weight:bold; letter-spacing:.12em }
+.card i { font:900 1.7em Arial; margin-left:auto }
+#loading { color:#e4edff; font-size:13px; letter-spacing:.2em; margin:2.3vh 0 0 2px }
+.controls-hint { position:absolute; bottom:4.7vh; left:6.7vw; font-size:clamp(11px,.94vw,16px); font-weight:bold; display:flex; gap:1.6vw; text-shadow:0 2px 6px #051428 }
+.controls-hint b { background:#12263a99; display:inline-block; padding:.25em .6em; border-radius:4px; border:1px solid #fff8; margin-right:6px; font-family:Arial }
+#hud { display:none; pointer-events:none }
+#hud.on { display:block }
+.hud-top { position:absolute; top:4vh; left:3.4vw; display:flex; gap:24px; background:linear-gradient(110deg,#08182bde,#08182b8c); border-left:5px solid var(--lime); padding:10px 24px 12px; transform:skewX(-8deg) }
+.stat { transform:skewX(8deg); min-width:54px }
+.stat .v, .num .v { font:italic 900 29px Arial; font-variant-numeric:tabular-nums }
+.stat .l, .num .u { font:bold 11px Arial,"Microsoft YaHei"; letter-spacing:.16em; color:#d1e2f5 }
+#speedRing { position:absolute; right:3vw; bottom:4vh; width:clamp(92px,9vw,146px); aspect-ratio:1 }
+#speedRing svg { width:100%; transform:rotate(-90deg) }
+#speedRing .num { position:absolute; inset:0; display:grid; align-content:center; text-align:center }
+.num .v { font-size:clamp(29px,3vw,53px) }
+#toast { position:absolute; left:50%; top:17%; opacity:0; background:#0b213be3; padding:.46em .95em; font-size:clamp(15px,1.6vw,25px); font-weight:900; transition:opacity .2s,transform .2s; transform:translateX(-50%) skewX(-6deg) }
+#toast.pop { opacity:1; transform:translate(-50%,-12px) skewX(-6deg) }
+#gameover { background:#0b213d88; justify-content:center; backdrop-filter:blur(5px) }
+.panel { background:#0a1a2ef2; padding:clamp(24px,5vw,66px); text-align:center; border-top:5px solid var(--lime); transform:skewY(-2deg) }
+.panel h2 { font-size:clamp(29px,4vw,60px); font-style:italic }
+.rows { display:flex; gap:4vw; justify-content:center; margin:28px 0 }
+.rows .v { font:italic 900 clamp(18px,2.2vw,34px) Arial }
+.rows .l { color:#bed2e9; margin-top:5px; font-size:13px }
+#newBest { margin-bottom:17px; color:var(--lime) }
+.btn { padding:13px 22px; background:var(--lime); color:var(--navy); font-size:clamp(13px,1.1vw,18px); font-weight:900; margin:4px; transform:skewX(-8deg) }
+.btn.ghost { background:#314464; color:white }
+.btn:hover { background:#fff; color:var(--navy) }
+#muteBtn { position:fixed; z-index:5; right:3vw; top:4vh; background:#0a1a2e9c; padding:10px 13px; font-weight:bold; font-size:13px; letter-spacing:.08em }
+@media (max-aspect-ratio: 112/100) {
+  #menu { background:linear-gradient(0deg,#071426f0,transparent 58%); align-items:flex-end }
+  .intro { margin:0 6vw 6vh; width:88vw; transform:none }
+  .brand { display:none }
+  .title { position:fixed; top:4vh; left:6vw; margin:0; font-size:9vw }
+  .subtitle { display:none }
+  .cards { grid-template-columns:1fr 1fr; width:100%; gap:3vw }
+  .card { height:70px; padding:0 10% }
+  .card svg { display:none }
+  .card strong { font-size:4vw }
+  .card small { font-size:2.6vw }
+  .card i { font-size:1.2em }
+  #loading { margin-top:14px; font-size:11px }
+  .controls-hint { bottom:1.7vh; font-size:10px }
+  .controls-hint b { padding:2px; margin-right:3px }
+  .hud-top { padding:6px 12px; gap:10px }
+  .stat .v { font-size:22px }
+}
+@media (max-height:530px) and (min-aspect-ratio:112/100) {
+  .title { font-size:11vh }
+  .subtitle { margin-bottom:2vh }
+  .card { height:13vh }
+  .card strong { font-size:4.4vh }
+  .card small { display:none }
+  .intro { margin-bottom:6vh }
+}
+
+#turntable { position:absolute; inset:0 0 0 51%; touch-action:none; cursor:grab; display:grid; justify-items:center; align-items:end }
+#turntable:active { cursor:grabbing }
+#turntable span { color:var(--navy); font-size:12px; font-weight:bold; margin-bottom:3vh; opacity:.72; letter-spacing:.12em }
+@media (max-aspect-ratio:112/100) {
+  #turntable { inset:12% 0 20% }
+  #turntable span { display:none }
+}
+
+#menu .cycle-hint, #bikeHint, #menu.bike .snow-hint, #menu.bike #loading { display:none }
+#menu.bike .cycle-hint { display:flex }
+#menu.bike #bikeHint { display:block; font-size:13px; margin-top:2.3vh; letter-spacing:.12em }
+#menu.bike #turntable span { color:white; text-shadow:0 1px 5px #142b21 }
+#bikeHud { position:fixed; inset:0; color:white; pointer-events:none; text-shadow:0 1px 6px #102324 }
+.quiet #bikeHud,.quiet #muteBtn { display:none }
+.location { position:absolute; left:3vw; top:4vh; background:#0b252699; border-left:3px solid #e1ff66; padding:11px 18px; display:flex; align-items:center; gap:18px }
+.location strong { font-size:17px; letter-spacing:.12em }
+.location span { font-size:14px; font-variant-numeric:tabular-nums }
+#bikeExit { position:absolute; top:4vh; right:calc(3vw + 100px); font-weight:bold; font-size:13px; padding:10px 13px; pointer-events:auto; background:#0b252699 }
+#bikeMap { position:absolute; width:clamp(110px,12vw,185px); bottom:4vh; left:3vw }
+.odometer { position:absolute; right:3vw; bottom:5vh; font-size:14px; font-style:italic; font-weight:bold }
+.odometer strong { font:italic 900 46px Arial }
+.ride-keys { position:absolute; left:50%; transform:translateX(-50%); bottom:4vh; line-height:1.9; font-size:12px; font-weight:bold; text-align:center; text-shadow:0 1px 4px #0e201f,0 1px 8px #0e201f }
+#bikeNotice { position:absolute; left:50%; top:13vh; transform:translateX(-50%); font-weight:bold }
+@media (max-aspect-ratio:112/100) {
+  .cards { grid-template-columns:repeat(3,1fr); gap:2vw }
+  .card { padding:0 2vw; height:62px }
+  .card strong { font-size:3.6vw }
+  .card small { font-size:2.1vw }
+  .card i { display:none }
+  .ride-keys { display:none }
+  .location { gap:6px; flex-direction:column; padding:6px 12px }
+  .location strong { font-size:12px }
+  #menu.bike #bikeHint { margin-top:14px; font-size:11px }
+}
+@media (min-aspect-ratio:112/100) {
+  .card { height:clamp(51px,9.3vh,92px) }
+  .subtitle { margin-bottom:3.5vh }
+}
+
+
+.ride-keys { transition:opacity .8s }
+.ride-keys.faded { opacity:0 }
