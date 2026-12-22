@@ -121,6 +121,48 @@ export class GameAudio {
     }
   }
 
+  /** Urethane on asphalt: a low rumble with tread hiss, plus the weather around it. */
+  road({ speed, grounded, wet, rain, slide, scrape, verge, wind }) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, v = Math.min(1, speed / 24), on = grounded ? 1 : 0;
+    this.roll ??= this._noiseLoop(170, 'lowpass');
+    this.rainfall ??= this._noiseLoop(5200, 'highpass');
+    this.patter ??= this._noiseLoop(1500, 'bandpass');
+    this.squeal ??= this._noiseLoop(980, 'bandpass');
+    this.squeal.filter.Q.value = 5;
+    this.freewheel.gain.setTargetAtTime(0, t, .04);
+    this.roll.filter.frequency.setTargetAtTime(110 + v * 420 + (verge ? 500 : 0), t, .07);
+    this.roll.gain.gain.setTargetAtTime(on * (Math.sqrt(v) * .85 + (verge ? .5 * v : 0)), t, .035);
+    this.snow.filter.frequency.setTargetAtTime(1500 + v * 1900 + wet * 1700, t, .08);
+    this.snow.gain.gain.setTargetAtTime(on * v * (.075 + .17 * wet), t, .05);
+    this.squeal.filter.frequency.setTargetAtTime(700 + 420 * v + (scrape ? 1500 : 0), t, .05);
+    this.squeal.gain.gain.setTargetAtTime(on * Math.min(1, slide * (1 - .5 * wet) * .55 + scrape * .8), t, .04);
+    this.carveGain.gain.setTargetAtTime(0, t, .05);
+    this.wind.filter.frequency.setTargetAtTime(260 + v * 850, t, .12);
+    this.windGain.gain.setTargetAtTime(v * v * .5 + .025 + wind * .035 * (1 + .5 * Math.sin(t * .8)), t, .15);
+    this.rainfall.gain.gain.setTargetAtTime(rain * .085, t, .5);
+    this.patter.gain.gain.setTargetAtTime(rain * .13, t, .5);
+  }
+  quietRoad() {
+    if (!this.ctx) return;
+    for (const n of [this.roll, this.rainfall, this.patter, this.squeal]) n?.gain.gain.setTargetAtTime(0, this.ctx.currentTime, .1);
+  }
+  _burst(freq, end, time, level, type = 'lowpass', delay = 0) {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime + delay, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noiseBuf; src.loop = true; f.type = type;
+    f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(end, t + time);
+    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(level, t + Math.min(.02, time * .1)); g.gain.exponentialRampToValueAtTime(.001, t + time);
+    src.connect(f).connect(g).connect(this.master); src.start(t, Math.random()); src.stop(t + time + .02);
+  }
+  pop() { this._burst(2600, 420, .09, .8, 'bandpass'); this._burst(300, 90, .08, .5); }
+  clack(k) { this._burst(1900, 260, .10, .5 + .4 * k, 'bandpass'); this._burst(260, 60, .16, .6 * k + .2); }
+  knock() { this._burst(520, 120, .16, .7); }
+  thunder(delay, near) {
+    this._burst(900 * near + 160, 50, 1.1, .75 * near + .15, 'lowpass', delay);
+    for (let i = 0; i < 4; i++) this._burst(170 + Math.random() * 120, 38, 1.6 + Math.random() * 1.6, .5 * near + .16, 'lowpass', delay + .25 + i * .5 * Math.random());
+  }
+
   touchdown(strength) {
     if (!this.ctx || this.muted) return;
     const ctx=this.ctx, t=ctx.currentTime;
